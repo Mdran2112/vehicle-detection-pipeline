@@ -98,6 +98,8 @@ Ejecutar desde la raíz del repositorio. El benchmark reutiliza el generador ext
 
 Publica 1.000 eventos por escenario a frecuencias objetivo de 10, 100 y 500 eventos/s, sobre subject y stream aislados. Usa confirmaciones de publicación JetStream; informa tasa real, filas persistidas, tiempo total y tiempo de drenaje. Espera hasta 120 segundos después de publicar. Limpia sus propias filas y stream al finalizar. Comparte la base de datos: ejecutar sin otra carga para comparar resultados.
 
+Los logs de texto se escriben en stderr: conexión, creación del stream, inicio y fin de cada escenario, progreso cada cinco segundos, espera de persistencia, errores y limpieza. Los resultados JSON permanecen en stdout.
+
 Registrar hardware, versiones, carga competidora y salida JSON al reportar resultados. No se incluyen cifras inventadas ni se garantiza una tasa antes de medirla.
 
 ## Estado de validación y limitaciones

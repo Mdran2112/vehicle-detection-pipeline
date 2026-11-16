@@ -1,4 +1,4 @@
-.PHONY: install check test integration coverage up benchmark
+.PHONY: install check test integration coverage up benchmark clear-detections
 install:
 	pip install poetry
 	poetry install
@@ -17,3 +17,5 @@ up:
 	docker compose up --build -d --wait
 benchmark:
 	poetry run python -m vehicle_detection.tools.benchmark
+clear-detections:
+	docker compose exec -T postgres psql -U detection -d detection -v ON_ERROR_STOP=1 -c 'TRUNCATE TABLE public.vehicle_detections;'
