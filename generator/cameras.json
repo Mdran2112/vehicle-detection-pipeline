@@ -1,0 +1,8 @@
+[
+  {"camera_id": "CAM_001", "name": "Autopista Norte - Km 12", "latitude": -34.4814, "longitude": -58.5168, "direction": "N"},
+  {"camera_id": "CAM_002", "name": "Autopista Norte - Km 28", "latitude": -34.3767, "longitude": -58.7213, "direction": "N"},
+  {"camera_id": "CAM_003", "name": "Acceso Oeste - Km 18", "latitude": -34.6469, "longitude": -58.6302, "direction": "W"},
+  {"camera_id": "CAM_004", "name": "Acceso Oeste - Km 42", "latitude": -34.6762, "longitude": -58.8893, "direction": "W"},
+  {"camera_id": "CAM_005", "name": "Autopista Buenos Aires-La Plata - Km 15", "latitude": -34.7381, "longitude": -58.2479, "direction": "S"},
+  {"camera_id": "CAM_006", "name": "Autopista Buenos Aires-La Plata - Km 41", "latitude": -34.8588, "longitude": -57.9847, "direction": "S"}
+]

@@ -1,0 +1,12 @@
+services:
+  nats:
+    image: nats:2.10.29-alpine
+    command: ["-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8222/healthz"]
+      interval: 2s
+      timeout: 1s
+      retries: 15
