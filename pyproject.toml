@@ -5,12 +5,15 @@ description = "Vehicle detection ingestion challenge"
 authors = []
 packages = [{include = "vehicle_detection", from = "src"}]
 
+[tool.poetry.scripts]
+vehicle-detection = "vehicle_detection.__main__:main"
+
 [tool.poetry.dependencies]
 python = ">=3.12,<3.13"
 nats-py = "2.15.0"
 pydantic = "^2.10"
 pydantic-settings = "^2.7"
-sqlalchemy = "^2.0"
+sqlalchemy = {version = "^2.0", extras = ["asyncio"]}
 psycopg = {version = "^3.2", extras = ["binary"]}
 aiohttp = "^3.11"
 
@@ -28,38 +31,47 @@ build-backend = "poetry.core.masonry.api"
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN"]
+
 [tool.ruff.lint.per-file-ignores]
 "src/vehicle_detection/tools/*" = ["ANN", "E501"]
 "src/vehicle_detection/tools/**/*" = ["ANN", "E501"]
 "tests/*" = ["ANN"]
 "tests/**/*" = ["ANN"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
 mypy_path = "src"
 files = ["src/vehicle_detection"]
 exclude = ["tools/"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = ["integration: requires running PostgreSQL and NATS with migrated schema"]
+
 [tool.coverage.run]
 source = ["vehicle_detection"]
 branch = true
 omit = ["*/tools/*"]
+
 [tool.coverage.report]
 fail_under = 85
 show_missing = true
+
 [tool.importlinter]
 root_package = "vehicle_detection"
 include_external_packages = true
+
 [[tool.importlinter.contracts]]
 name = "Domain independence"
 type = "forbidden"
 source_modules = ["vehicle_detection.detection.domain"]
 forbidden_modules = ["pydantic", "sqlalchemy", "nats", "vehicle_detection.bootstrap", "vehicle_detection.detection.infrastructure", "vehicle_detection.detection.interface", "vehicle_detection.detection.application"]
+
 [[tool.importlinter.contracts]]
 name = "Application must not import bootstrap or messaging interface"
 type = "forbidden"

@@ -6,5 +6,7 @@ COPY pyproject.toml ./
 RUN poetry install --only main --no-root
 
 COPY src ./src
+RUN poetry install --only-root
+RUN python -c "from vehicle_detection.__main__ import main"
 
-CMD ["python", "-m", "vehicle_detection"]
+CMD ["vehicle-detection"]

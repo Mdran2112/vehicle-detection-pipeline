@@ -4,3 +4,8 @@ __pycache__
 .pytest_cache
 .mypy_cache
 .idea
+
+# Host-mounted service data is not part of the application image.
+postgres_data/
+nats_data/
+.venv-tools/

@@ -1,6 +1,7 @@
 services:
   nats:
     image: nats:2.10.29-alpine
+    container_name: nats
     command: ["-js", "-sd", "/data", "-m", "8222"]
     ports: ["4222:4222", "8222:8222"]
     volumes:
@@ -13,6 +14,7 @@ services:
 
   postgres:
     image: postgres:16.6-alpine
+    container_name: postgres
     environment:
       POSTGRES_DB: detection
       POSTGRES_USER: detection
@@ -35,6 +37,7 @@ services:
       postgres: {condition: service_healthy}
 
   app:
+    container_name: app
     build: .
     environment:
       DETECTION_DATABASE_URL: postgresql+psycopg://detection:detection@postgres:5432/detection
@@ -46,7 +49,7 @@ services:
     stop_grace_period: 35s
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health/ready', timeout=3)"]
-      interval: 5s
+      interval: 30s
       timeout: 4s
       retries: 10
 

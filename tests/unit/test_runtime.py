@@ -1,7 +1,6 @@
 """Lifecycle and operational endpoint tests without opening sockets."""
 
 import asyncio
-import json
 import logging
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock
@@ -12,13 +11,15 @@ pytest.importorskip("nats")
 pytest.importorskip("aiohttp")
 
 from vehicle_detection.bootstrap import runtime
+from vehicle_detection.bootstrap.configuration.text_formatter import TextFormatter
 
 
 class TestRuntime:
-    def test_json_logging(self):
+    def test_text_logging(self):
         record = logging.LogRecord("test", logging.INFO, "", 0, "processed", (), None)
         record.event_id = "some-id"
-        assert json.loads(runtime.JsonFormatter().format(record))["event_id"] == "some-id"
+        formatted = TextFormatter().format(record)
+        assert " | INFO | test | processed | event_id=some-id" in formatted
 
     @pytest.mark.parametrize("database_healthy", [True, False])
     def test_readiness_and_cleanup(self, monkeypatch, database_healthy):

@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import signal
 from collections.abc import AsyncIterator
@@ -13,32 +12,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from vehicle_detection.bootstrap.configuration.settings import Settings
+from vehicle_detection.bootstrap.configuration.text_formatter import TextFormatter
+from vehicle_detection.detection.application.ingest import IngestDetection
 from vehicle_detection.detection.infrastructure.postgres.repositories.detection_repository import (
     PostgresDetectionRepository,
 )
 from vehicle_detection.detection.interface.messaging.consumer import Consumer
-from vehicle_detection.detection.application.ingest import IngestDetection
-
-
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        data = {
-            "level": record.levelname,
-            "message": record.getMessage(),
-            "logger": record.name,
-            "timestamp": self.formatTime(record),
-        }
-        for field in ("event_id", "result", "errors"):
-            if hasattr(record, field):
-                data[field] = getattr(record, field)
-        if record.exc_info:
-            data["exception"] = self.formatException(record.exc_info)
-        return json.dumps(data, default=str)
 
 
 async def run() -> None:
     handler = logging.StreamHandler()
-    handler.setFormatter(JsonFormatter())
+    handler.setFormatter(TextFormatter())
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     settings = Settings()
     engine = create_async_engine(
@@ -57,11 +41,14 @@ async def run() -> None:
     worker: asyncio.Task[None] | None = None
     waiter: asyncio.Task[bool] | None = None
     try:
+        logging.info("Connecting to NATS ...")
         async with asyncio.timeout(10):
             await nc.connect(settings.nats_url, max_reconnect_attempts=-1)
+        logging.info("Connected to NATS")
         async with engine.connect() as connection:
             await connection.execute(text("SELECT id FROM vehicle_detections LIMIT 0"))
         js = nc.jetstream()
+        logging.info("Connected to NATS JetStream")
         try:
             await js.stream_info(settings.stream)
         except NotFoundError:
@@ -74,6 +61,7 @@ async def run() -> None:
                     max_bytes=1024 * 1024 * 1024,
                 )
             )
+        logging.info("Created NATS JetStream stream")
         subscription = await js.pull_subscribe(
             settings.subject,
             durable=settings.durable,
@@ -86,8 +74,10 @@ async def run() -> None:
             async with sessions() as session:
                 yield IngestDetection(PostgresDetectionRepository(session), session)
 
+        logging.info("Starting consumer...")
         consumer = Consumer(service_factory, retry_seconds=settings.retry_seconds)
         worker = asyncio.create_task(consumer.run(subscription, stop))
+        logging.info("Consumer started")
 
         async def live(request: web.Request) -> web.Response:
             return web.json_response({"status": "alive"})

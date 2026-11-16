@@ -41,7 +41,7 @@ poetry lock
 poetry install
 docker compose up -d nats postgres
 docker compose run --rm migrate
-poetry run python -m vehicle_detection
+poetry run vehicle-detection
 ```
 
 `.env.example` documenta las variables `DETECTION_*`. El servicio lee el entorno del proceso; exportar las variables que se quieran cambiar. Compose suministra sus propias direcciones internas. Credenciales y puertos publicados son únicamente para desarrollo.
@@ -67,7 +67,7 @@ Los mensajes inválidos se registran sin el payload y se confirman. No hay cuare
 
 - `/health/live`: respuesta del proceso.
 - `/health/ready`: PostgreSQL accesible, conexión NATS activa y consumidor vivo.
-- Logs JSON: timestamp, nivel, resultado, event_id cuando existe y errores.
+- Logs en texto: timestamp, nivel, logger, mensaje y contexto disponible (resultado, event_id y errores).
 
 PostgreSQL es la fuente para el conteo persistido. El benchmark conserva sus mediciones locales de rendimiento.
 

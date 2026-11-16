@@ -11,3 +11,4 @@ dist/
 .venv-tools/
 postgres_data/
 nats_data/
+poetry.lock
