@@ -33,12 +33,26 @@ COLORS = ["white", "black", "gray", "silver", "blue", "red", "green", "brown"]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate synthetic vehicle detection events and publish them to NATS.")
+    parser = argparse.ArgumentParser(
+        description="Generate synthetic vehicle detection events and publish them to NATS."
+    )
     parser.add_argument("--nats-url", default=DEFAULT_NATS_URL)
     parser.add_argument("--subject", default=DEFAULT_SUBJECT)
-    parser.add_argument("--rate", type=float, default=10.0, help="Target events per second. Must be > 0.")
-    parser.add_argument("--count", type=int, default=0, help="Number of events to publish. 0 means run until interrupted.")
-    parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducible synthetic data choices.")
+    parser.add_argument(
+        "--rate", type=float, default=10.0, help="Target events per second. Must be > 0."
+    )
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=0,
+        help="Number of events to publish. 0 means run until interrupted.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Random seed for reproducible synthetic data choices.",
+    )
     parser.add_argument("--cameras", type=Path, default=Path(__file__).with_name("cameras.json"))
     return parser.parse_args()
 
@@ -73,7 +87,9 @@ def build_vehicle_pool(rng: random.Random, size: int = 250) -> list[dict[str, An
     return pool
 
 
-def generate_event(rng: random.Random, cameras: list[dict[str, Any]], vehicles: list[dict[str, Any]]) -> dict[str, Any]:
+def generate_event(
+    rng: random.Random, cameras: list[dict[str, Any]], vehicles: list[dict[str, Any]]
+) -> dict[str, Any]:
     camera = rng.choice(cameras)
     vehicle = rng.choice(vehicles)
     now = datetime.now(timezone.utc)
@@ -139,7 +155,9 @@ async def main() -> None:
             timeout=5,
         )
     except (asyncio.TimeoutError, nats.errors.NoServersError):
-        raise SystemExit(f"Failed to connect to NATS at {args.nats_url}: server unavailable") from None
+        raise SystemExit(
+            f"Failed to connect to NATS at {args.nats_url}: server unavailable"
+        ) from None
     connected = True
     print(f"Publishing to subject '{args.subject}' at ~{args.rate:g} events/s")
 
@@ -175,7 +193,9 @@ async def main() -> None:
         await nc.drain()
 
     elapsed = max(time.monotonic() - started, 1e-9)
-    print(f"Finished. Published {published} events in {elapsed:.2f}s ({published / elapsed:.1f} events/s average).")
+    print(
+        f"Finished. Published {published} events in {elapsed:.2f}s ({published / elapsed:.1f} events/s average)."
+    )
 
 
 if __name__ == "__main__":

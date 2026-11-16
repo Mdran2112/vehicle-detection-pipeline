@@ -1,12 +1,55 @@
 services:
   nats:
     image: nats:2.10.29-alpine
-    command: ["-m", "8222"]
-    ports:
-      - "4222:4222"
-      - "8222:8222"
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports: ["4222:4222", "8222:8222"]
+    volumes:
+      - "./nats_data:/data"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8222/healthz"]
       interval: 2s
       timeout: 1s
       retries: 15
+
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: detection
+      POSTGRES_USER: detection
+      POSTGRES_PASSWORD: detection
+    ports: ["5432:5432"]
+    volumes:
+      - "./postgres_data:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U detection -d detection"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  migrate:
+    image: flyway/flyway:11.3.4
+    command: ["-url=jdbc:postgresql://postgres:5432/detection", "-user=detection", "-password=detection", "migrate"]
+    volumes:
+      - "./flyway/sql:/flyway/sql:ro"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  app:
+    build: .
+    environment:
+      DETECTION_DATABASE_URL: postgresql+psycopg://detection:detection@postgres:5432/detection
+      DETECTION_NATS_URL: nats://nats:4222
+    ports: ["8080:8080"]
+    depends_on:
+      nats: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    stop_grace_period: 35s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+volumes:
+  nats_data:
+  postgres_data:
