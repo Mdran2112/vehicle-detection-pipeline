@@ -9,7 +9,7 @@ Confidence = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 class Contract(BaseModel):
-    model_config = ConfigDict(strict=True, extra="ignore")
+    model_config = ConfigDict(strict=True, extra="forbid")
 
 
 class Camera(Contract):
@@ -34,7 +34,7 @@ class Vehicle(Contract):
 
 class DetectionEvent(Contract):
     event_id: UUID
-    schema_version: Annotated[int, Field(ge=1, le=1)]
+    schema_version: Annotated[int, Field(ge=1)]
     detected_at: datetime
     camera: Camera
     plate: Plate

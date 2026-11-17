@@ -12,7 +12,9 @@ from vehicle_detection.detection.interface.messaging.consumer import Consumer
 
 class TestConsumer:
     @pytest.mark.parametrize("result", list(PersistenceResult))
-    def test_ack_after_service(self, payload, result):
+    @pytest.mark.parametrize("version", [1, 2])
+    def test_ack_after_service(self, payload, result, version):
+        payload["schema_version"] = version
         message, service = AsyncMock(), AsyncMock()
         message.data = json.dumps(payload).encode()
         calls = []
@@ -34,7 +36,26 @@ class TestConsumer:
         dead_letters = AsyncMock()
         asyncio.run(Consumer(factory, dead_letters).process(message))
         dead_letters.publish.assert_not_awaited()
+        assert service.execute.await_args.args[0].schema_version == version
         assert calls == ["commit", "ack"]
+
+    @pytest.mark.parametrize("group", [None, "camera", "plate", "vehicle"])
+    def test_additional_fields_go_to_dlq(self, payload, group):
+        payload["schema_version"] = 2
+        target = payload if group is None else payload[group]
+        target["future"] = True
+        message, factory, dead_letters = AsyncMock(), Mock(), AsyncMock()
+        message.data = json.dumps(payload).encode()
+
+        asyncio.run(Consumer(factory, dead_letters).process(message))
+
+        factory.assert_not_called()
+        dead_letters.publish.assert_awaited_once()
+        rejected_message, error = dead_letters.publish.await_args.args
+        assert rejected_message is message
+        assert error.errors()[0]["type"] == "extra_forbidden"
+        message.ack.assert_awaited_once()
+        message.nak.assert_not_awaited()
 
     def test_rejects_invalid(self, caplog):
         message, factory = AsyncMock(), Mock()

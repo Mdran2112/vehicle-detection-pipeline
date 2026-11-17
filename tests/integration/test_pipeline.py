@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -27,7 +28,9 @@ pytestmark = [
 
 
 class TestPostgres:
-    def test_concurrent_idempotency_and_identity(self, event):
+    @pytest.mark.parametrize("version", [1, 2])
+    def test_concurrent_idempotency_and_identity(self, event, version):
+        event = replace(event, schema_version=version)
         async def scenario():
             from sqlalchemy import delete, select
             from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

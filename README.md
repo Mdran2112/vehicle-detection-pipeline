@@ -76,7 +76,7 @@ Los paquetes y entrypoints de la solución están dentro de `src/`; las herramie
 ## Arquitectura y decisiones
 
 - Dominio inmutable con dataclasses, independiente de Pydantic, SQLAlchemy y NATS.
-- DTOs Pydantic estrictos en la interfaz de mensajería. Campos adicionales compatibles se ignoran; versiones desconocidas se rechazan.
+- DTOs Pydantic estrictos en la interfaz de mensajería. Se acepta cualquier `schema_version` entero positivo si el evento cumple la estructura y validaciones actuales; se rechazan campos adicionales, tanto en la raíz como en los objetos anidados. El número de versión se conserva, pero no selecciona un contrato diferente.
 - Servicio de ingesta con repositorio concreto y AsyncSession inyectados por constructor, sin interfaces ni contenedor DI.
 - Repositorio SQLAlchemy asíncrono con Psycopg, mapper y entidad de persistencia.
 - El servicio controla commit/rollback; el consumidor confirma después de finalizarlo.
@@ -100,7 +100,7 @@ PostgreSQL es la fuente para el conteo persistido. El benchmark conserva sus med
 
 La aplicación crea `VEHICLE_DETECTIONS_DLQ` sobre `camera.events.vehicle.dlq` antes de iniciar el consumidor. Conserva los rechazos de validación durante siete días o hasta 100 MiB; al alcanzar esos límites se eliminan los más antiguos. Se utiliza el volumen persistente de NATS existente. PostgreSQL no requiere migraciones adicionales.
 
-La DLQ recibe JSON inválido, campos incorrectos y versiones no soportadas. No recibe duplicados válidos ni errores de PostgreSQL, que mantienen el tratamiento habitual. Si la publicación del rechazo falla, el consumidor registra el error e intenta NAK con la espera configurada; nunca hace ack del original. Si también falla el NAK, el error termina el servicio y el original queda pendiente.
+La DLQ recibe JSON inválido, campos incorrectos o adicionales y valores de `schema_version` que no sean enteros positivos. No recibe duplicados válidos ni errores de PostgreSQL, que mantienen el tratamiento habitual. Si la publicación del rechazo falla, el consumidor registra el error e intenta NAK con la espera configurada; nunca hace ack del original. Si también falla el NAK, el error termina el servicio y el original queda pendiente.
 
 Cada rechazo contiene versión de formato, `rejection_id`, fecha UTC, subject/stream/secuencia originales, errores de validación y `payload_base64` con los bytes exactos del mensaje, incluso si no es UTF-8. No requiere `event_id` válido. `Nats-Msg-Id` se construye con stream y secuencia originales: JetStream deduplica durante 120 segundos. Fuera de esa ventana pueden aparecer duplicados; `rejection_id` permite identificarlos. No se promete exactamente una vez.
 

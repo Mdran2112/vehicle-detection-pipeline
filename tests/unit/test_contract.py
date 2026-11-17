@@ -11,11 +11,14 @@ from vehicle_detection.detection.interface.messaging.mappers.detection_event_map
 
 
 class TestContract:
-    def test_valid_mapping(self, payload):
+    @pytest.mark.parametrize("version", [1, 2, 42])
+    def test_valid_mapping(self, payload, version):
+        payload["schema_version"] = version
         detection = DetectionEventMapper.to_domain(
             DetectionEvent.model_validate_json(json.dumps(payload))
         )
         assert str(detection.event_id) == payload["event_id"]
+        assert detection.schema_version == version
         assert detection.camera_id == "CAM_001"
         assert detection.plate_confidence == 0.95
         with pytest.raises(FrozenInstanceError):
@@ -25,7 +28,9 @@ class TestContract:
         "field,value",
         [
             ("event_id", "invalid"),
-            ("schema_version", 2),
+            ("schema_version", 0),
+            ("schema_version", -1),
+            ("schema_version", 1.5),
             ("schema_version", True),
             ("schema_version", "1"),
             ("detected_at", "2026-01-01T00:00:00"),
@@ -62,7 +67,13 @@ class TestContract:
         with pytest.raises(ValidationError):
             DetectionEvent.model_validate_json(json.dumps(payload))
 
-    def test_additional_fields(self, payload):
-        payload["future"] = True
-        payload["camera"]["future"] = 42
-        assert DetectionEvent.model_validate_json(json.dumps(payload)).schema_version == 1
+    @pytest.mark.parametrize("group", [None, "camera", "plate", "vehicle"])
+    def test_additional_fields_are_rejected(self, payload, group):
+        target = payload if group is None else payload[group]
+        target["future"] = True
+        with pytest.raises(ValidationError) as error:
+            DetectionEvent.model_validate_json(json.dumps(payload))
+        assert error.value.errors()[0]["type"] == "extra_forbidden"
+        assert error.value.errors()[0]["loc"] == (
+            ("future",) if group is None else (group, "future")
+        )
