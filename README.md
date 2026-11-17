@@ -102,7 +102,24 @@ La aplicación crea `VEHICLE_DETECTIONS_DLQ` sobre `camera.events.vehicle.dlq` a
 
 La DLQ recibe JSON inválido, campos incorrectos o adicionales y valores de `schema_version` que no sean enteros positivos. No recibe duplicados válidos ni errores de PostgreSQL, que mantienen el tratamiento habitual. Si la publicación del rechazo falla, el consumidor registra el error e intenta NAK con la espera configurada; nunca hace ack del original. Si también falla el NAK, el error termina el servicio y el original queda pendiente.
 
-Cada rechazo contiene versión de formato, `rejection_id`, fecha UTC, subject/stream/secuencia originales, errores de validación y `payload_base64` con los bytes exactos del mensaje, incluso si no es UTF-8. No requiere `event_id` válido. `Nats-Msg-Id` se construye con stream y secuencia originales: JetStream deduplica durante 120 segundos. Fuera de esa ventana pueden aparecer duplicados; `rejection_id` permite identificarlos. No se promete exactamente una vez.
+Cada rechazo contiene `rejection_id`, fecha UTC, subject/stream/secuencia originales, errores de validación y los campos `payload_encoding` y `payload`. Si los bytes originales son UTF-8 válidos, se conservan como string con `payload_encoding: "utf-8"`, incluso si el JSON está malformado. En caso contrario se usa `payload_encoding: "base64"`. Ambas representaciones permiten recuperar los bytes exactos, sin reemplazar caracteres ni normalizar el contenido.
+
+Los nuevos rechazos no incluyen `schema_version`; ese campo sigue perteneciendo al contrato del evento original. Los rechazos existentes no se migran ni eliminan: pueden conservar `schema_version` y, en el formato más antiguo, `payload_base64`. `detection-dlq` muestra los registros tal como están almacenados. Los lectores deben usar `payload_encoding` para interpretar el payload actual y admitir `payload_base64` si necesitan leer registros antiguos.
+
+No se requiere `event_id` válido. `Nats-Msg-Id` se construye con stream y secuencia originales: JetStream deduplica durante 120 segundos. Fuera de esa ventana pueden aparecer duplicados; `rejection_id` permite identificarlos. No se promete exactamente una vez.
+
+Para probar el envío a la DLQ, con las dependencias de `requirements.txt` instaladas:
+
+```bash
+make up
+curl --fail http://localhost:8080/health/ready
+python generator/invalid_event_generator.py
+docker compose exec app detection-dlq --limit 20
+```
+
+El script publica siete mensajes: JSON malformado, bytes no UTF-8, UUID inválido, ausencia de `camera`, confianza fuera de rango, `schema_version=0` y un campo adicional. Los envía al subject de origen y la aplicación los valida y deriva a la DLQ. Espera confirmación de almacenamiento en JetStream; esa confirmación no implica que el consumidor ya haya terminado de procesarlos. Si todavía no aparecen en la consulta, repetirla después de unos segundos.
+
+Para enviar un solo caso, usar `python generator/invalid_event_generator.py --case invalid-confidence`. También acepta `--nats-url` y `--subject`; `--help` muestra todos los casos disponibles.
 
 Después de actualizar el código, registrar el comando:
 
@@ -119,16 +136,37 @@ docker compose exec app detection-dlq --limit 20
 
 La consulta muestra primero los rechazos más recientes, un JSON por línea. Lee directamente el stream: no crea consumidores, no confirma mensajes ni elimina datos. Una DLQ vacía no produce líneas; si no existe, se informa un error. `--limit` debe ser positivo.
 
-Para guardar los resultados y recuperar los bytes del primer payload:
+Para guardar los resultados y recuperar los bytes del primer payload (compatible con registros actuales y antiguos):
 
 ```bash
 poetry run detection-dlq --limit 20 > /tmp/rechazos.jsonl
-python -c 'import base64,json,pathlib; r=json.loads(pathlib.Path("/tmp/rechazos.jsonl").read_text().splitlines()[0]); pathlib.Path("/tmp/evento-rechazado.bin").write_bytes(base64.b64decode(r["payload_base64"]))'
+python - <<'PY'
+import base64
+import json
+from pathlib import Path
+
+records = Path("/tmp/rechazos.jsonl").read_text(encoding="utf-8").splitlines()
+if not records:
+    raise SystemExit("La DLQ está vacía.")
+record = json.loads(records[0])
+if "payload_encoding" in record:
+    if record["payload_encoding"] == "utf-8":
+        payload = record["payload"].encode("utf-8")
+    elif record["payload_encoding"] == "base64":
+        payload = base64.b64decode(record["payload"], validate=True)
+    else:
+        raise SystemExit("Codificación desconocida.")
+elif "payload_base64" in record:
+    payload = base64.b64decode(record["payload_base64"], validate=True)
+else:
+    raise SystemExit("Formato de payload desconocido.")
+Path("/tmp/evento-rechazado.bin").write_bytes(payload)
+PY
 ```
 
 Configurar nombre, subject y retención con `DETECTION_DLQ_STREAM`, `DETECTION_DLQ_SUBJECT`, `DETECTION_DLQ_MAX_AGE_SECONDS` y `DETECTION_DLQ_MAX_BYTES`. La retención mínima es 120 segundos para cubrir la ventana de deduplicación. Los subjects deben ser literales y distintos. Si el stream existente tiene una configuración incompatible, el arranque falla explicando el campo; no se destruyen datos ni se reconfigura automáticamente.
 
-Base64 y los metadatos aumentan el tamaño del mensaje. Si el rechazo supera el máximo aceptado por NATS, su publicación falla y el original queda pendiente; no se trunca el payload. La retención del stream de origen sigue siendo el límite de recuperación si la DLQ permanece indisponible. Esta versión no incorpora replay automático.
+El escape del texto en JSON, Base64 cuando corresponde y los metadatos aumentan el tamaño del mensaje. Si el rechazo supera el máximo aceptado por NATS, su publicación falla y el original queda pendiente; no se trunca el payload. La retención del stream de origen sigue siendo el límite de recuperación si la DLQ permanece indisponible. Esta versión no incorpora replay automático.
 
 El benchmark utiliza un stream DLQ temporal independiente y lo elimina al finalizar, sin escribir rechazos en la DLQ del servicio.
 

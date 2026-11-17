@@ -30,7 +30,12 @@ pytestmark = [
 
 
 class TestDlqIntegration:
-    def test_rejection_redelivery_deduplication_and_non_destructive_read(self, payload):
+    @pytest.mark.parametrize(
+        "invalid_payload,encoding", [(b"\xffinvalid", "base64"), (b'{"event_id":', "utf-8")]
+    )
+    def test_rejection_redelivery_deduplication_and_non_destructive_read(
+        self, payload, invalid_payload, encoding
+    ):
         async def scenario():
             nc = await nats.connect(
                 Settings().nats_url,
@@ -55,7 +60,7 @@ class TestDlqIntegration:
                     durable="test",
                     config=ConsumerConfig(ack_policy=AckPolicy.EXPLICIT, ack_wait=0.5),
                 )
-                await js.publish(subject, b"\xffinvalid")
+                await js.publish(subject, invalid_payload)
                 first = (await subscription.fetch(1, timeout=3))[0]
                 try:
                     DetectionEvent.model_validate_json(first.data)
@@ -87,7 +92,14 @@ class TestDlqIntegration:
                 records = await read_recent(js, dlq.stream, 20)
                 assert len(records) == 1
                 record = json.loads(records[0])
-                assert base64.b64decode(record["payload_base64"]) == first.data
+                assert "schema_version" not in record
+                assert record["payload_encoding"] == encoding
+                restored = (
+                    record["payload"].encode("utf-8")
+                    if encoding == "utf-8"
+                    else base64.b64decode(record["payload"], validate=True)
+                )
+                assert restored == first.data
                 assert record["source_sequence"] == first.metadata.sequence.stream
                 before = await js.stream_info(dlq.stream)
                 assert records == await read_recent(js, dlq.stream, 20)

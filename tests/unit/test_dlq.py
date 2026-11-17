@@ -33,10 +33,30 @@ def invalid_message(payload=b"\xff\xfe"):
 
 
 class TestRejectedEvent:
-    def test_original_bytes_and_stable_identity(self):
-        message, error = invalid_message()
+    @pytest.mark.parametrize(
+        "payload,encoding",
+        [
+            (b"\xff\xfe", "base64"),
+            (b"text\xc3", "base64"),
+            (b'{"event_id":', "utf-8"),
+            ('{"extra": "cámara 🚗"}'.encode(), "utf-8"),
+            (b'"quotes"\r\n\t\x00', "utf-8"),
+            (b"", "utf-8"),
+        ],
+    )
+    def test_original_bytes_and_stable_identity(self, payload, encoding):
+        message, error = invalid_message(payload)
         rejection = RejectedEventMapper.from_message(message, error)
-        assert base64.b64decode(rejection.payload_base64) == message.data
+        record = json.loads(rejection.model_dump_json())
+        assert "schema_version" not in record
+        assert record["payload_encoding"] == encoding
+        assert "payload_base64" not in record
+        restored = (
+            record["payload"].encode("utf-8")
+            if encoding == "utf-8"
+            else base64.b64decode(record["payload"], validate=True)
+        )
+        assert restored == payload
         assert rejection.rejection_id == "SOURCE:42"
         assert rejection.source_subject == message.subject
         assert rejection.rejected_at.utcoffset().total_seconds() == 0
@@ -50,14 +70,23 @@ class TestRejectedEvent:
 
 
 class TestDeadLetterPublisher:
-    def test_publishes_with_confirmation_and_deduplication_key(self):
+    @pytest.mark.parametrize("payload,encoding", [(b"\xff\xfe", "base64"), (b"{}", "utf-8")])
+    def test_publishes_with_confirmation_and_deduplication_key(self, payload, encoding):
         js = AsyncMock()
         publisher = DeadLetterPublisher(js, "DLQ", "dlq")
-        message, error = invalid_message()
+        message, error = invalid_message(payload)
         assert asyncio.run(publisher.publish(message, error)) == "SOURCE:42"
         args, kwargs = js.publish.call_args
         assert args[0] == "dlq"
-        assert base64.b64decode(json.loads(args[1])["payload_base64"]) == message.data
+        record = json.loads(args[1])
+        assert "schema_version" not in record
+        assert record["payload_encoding"] == encoding
+        restored = (
+            record["payload"].encode("utf-8")
+            if encoding == "utf-8"
+            else base64.b64decode(record["payload"], validate=True)
+        )
+        assert restored == message.data
         assert kwargs["headers"] == {"Nats-Msg-Id": "SOURCE:42"}
         assert kwargs["stream"] == "DLQ"
         js.publish.assert_awaited_once()

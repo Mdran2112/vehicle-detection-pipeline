@@ -12,9 +12,9 @@ class RejectionReason(BaseModel):
 
 class RejectedEvent(BaseModel):
     model_config = ConfigDict(frozen=True)
-    schema_version: Literal[1] = 1
     rejection_id: str
-    payload_base64: str
+    payload_encoding: Literal["utf-8", "base64"]
+    payload: str
     rejected_at: datetime
     source_subject: str
     source_stream: str
