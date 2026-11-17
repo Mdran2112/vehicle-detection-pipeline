@@ -37,12 +37,13 @@ docker compose exec postgres psql -U detection -d detection -c 'SELECT id, event
 ## Desarrollo y configuración
 
 ```bash
-poetry lock
 poetry install
 docker compose up -d nats postgres
 docker compose run --rm migrate
 poetry run vehicle-detection
 ```
+
+`poetry.lock` se incluye en el repositorio y fija las versiones de las dependencias, incluidas las transitivas. Tanto la instalación local como Docker utilizan ese archivo. El build verifica que esté sincronizado con `pyproject.toml` antes de instalar; si se modifican dependencias, ejecutar `poetry lock` y entregar ambos archivos actualizados.
 
 `.env.example` documenta las variables `DETECTION_*`. El servicio lee el entorno del proceso; exportar las variables que se quieran cambiar. Compose suministra sus propias direcciones internas. Credenciales y puertos publicados son únicamente para desarrollo.
 
@@ -142,6 +143,6 @@ Registrar hardware, versiones, carga competidora y salida JSON al reportar resul
 
 Verificación tras incorporar la DLQ: 62 tests aprobados y 93,97 % de cobertura del servicio; cuatro integraciones quedan deshabilitadas por defecto. La ejecución separada de la nueva integración contra NATS no terminó dentro del límite de tiempo del entorno, por lo que no se considera validada aquí. El paquete generado incluye el comando `detection-dlq` y el lint/formato de los archivos de la DLQ pasa.
 
-Persisten controles anteriores ajenos a la DLQ: mypy señala el acceso a `nats.NATS` en runtime e import-linter detecta dependencias de infraestructura/interfaz en los mappers ubicados en domain. El Dockerfile actual no copia el lockfile y resuelve dependencias durante el build. Los resultados de rendimiento deben obtenerse en el entorno de evaluación.
+Persisten controles anteriores ajenos a la DLQ: mypy señala el acceso a `nats.NATS` en runtime e import-linter detecta dependencias de infraestructura/interfaz en los mappers ubicados en domain. Los resultados de rendimiento deben obtenerse en el entorno de evaluación.
 
 La solución privilegia claridad para el challenge. Evolución posible: reprocesamiento de la DLQ, publicación confirmada en el generador, pruebas de fallos con proxy de red, batches, concurrencia medida, alta disponibilidad y políticas de retención acordes al volumen. No incluye API de negocio, interfaz gráfica ni dashboards.
