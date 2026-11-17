@@ -44,6 +44,7 @@ class TestRuntime:
         monkeypatch.setattr(runtime.nats, "NATS", lambda: nc)
         monkeypatch.setattr(runtime, "create_async_engine", lambda *args, **kwargs: engine)
         monkeypatch.setattr(runtime, "async_sessionmaker", lambda *args, **kwargs: Mock())
+        monkeypatch.setattr(runtime.DeadLetterPublisher, "ensure_stream", AsyncMock())
         stops = []
 
         async def consume(self, subscription, stop):

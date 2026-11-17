@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -11,6 +12,9 @@ from vehicle_detection.detection.domain.mappers.detection_event_mapper import (
 )
 from vehicle_detection.detection.infrastructure.postgres.repositories.detection_repository import (
     PostgresDetectionRepository,
+)
+from vehicle_detection.detection.interface.messaging.dead_letter_publisher import (
+    DeadLetterPublisher,
 )
 
 pytestmark = [
@@ -29,11 +33,11 @@ class TestPostgres:
             from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
             from vehicle_detection.bootstrap.configuration.settings import Settings
+            from vehicle_detection.detection.application.ingest import IngestDetection
             from vehicle_detection.detection.domain.persistence_result import PersistenceResult
             from vehicle_detection.detection.infrastructure.postgres.entity.detection import (
                 DetectionEntity,
             )
-            from vehicle_detection.detection.application.ingest import IngestDetection
 
             engine = create_async_engine(Settings().database_url)
             sessions = async_sessionmaker(engine)
@@ -46,7 +50,9 @@ class TestPostgres:
 
             try:
                 results = await asyncio.gather(ingest(), ingest())
-                assert sorted(results) == sorted([PersistenceResult.INSERTED, PersistenceResult.DUPLICATE])
+                assert sorted(results) == sorted(
+                    [PersistenceResult.INSERTED, PersistenceResult.DUPLICATE]
+                )
                 async with sessions() as session:
                     entity = (
                         await session.scalars(
@@ -94,12 +100,12 @@ class TestNatsPipeline:
             from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
             from vehicle_detection.bootstrap.configuration.settings import Settings
+            from vehicle_detection.detection.application.ingest import IngestDetection
             from vehicle_detection.detection.infrastructure.postgres.entity.detection import (
                 DetectionEntity,
             )
             from vehicle_detection.detection.interface.messaging.consumer import Consumer
             from vehicle_detection.detection.interface.messaging.event import DetectionEvent
-            from vehicle_detection.detection.application.ingest import IngestDetection
 
             settings = Settings()
             engine = create_async_engine(settings.database_url)
@@ -139,7 +145,9 @@ class TestNatsPipeline:
                     async with sessions() as session:
                         yield IngestDetection(PostgresDetectionRepository(session), session)
 
-                consumer = Consumer(factory)
+                dead_letters = DeadLetterPublisher(js, f"{stream}_DLQ", f"{subject}.dlq")
+                await dead_letters.ensure_stream()
+                consumer = Consumer(factory, dead_letters)
                 await consumer.process(second)
                 await js.publish(subject, b"invalid-json")
                 await consumer.process((await subscription.fetch(1, timeout=3))[0])
@@ -153,6 +161,7 @@ class TestNatsPipeline:
                         == 1
                     )
             finally:
+                await js.delete_stream(f"{stream}_DLQ")
                 await js.delete_stream(stream)
                 await nc.close()
                 async with sessions.begin() as session:
@@ -167,19 +176,17 @@ class TestNatsPipeline:
 class TestDatabaseRecovery:
     def test_unavailable_database_then_retry(self, payload):
         async def scenario():
-            from unittest.mock import AsyncMock
-
             from sqlalchemy import delete, select
             from sqlalchemy.engine import make_url
             from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
             from vehicle_detection.bootstrap.configuration.settings import Settings
+            from vehicle_detection.detection.application.ingest import IngestDetection
             from vehicle_detection.detection.infrastructure.postgres.entity.detection import (
                 DetectionEntity,
             )
             from vehicle_detection.detection.interface.messaging.consumer import Consumer
             from vehicle_detection.detection.interface.messaging.event import DetectionEvent
-            from vehicle_detection.detection.application.ingest import IngestDetection
 
             settings = Settings()
             engine = create_async_engine(settings.database_url)
@@ -202,7 +209,7 @@ class TestDatabaseRecovery:
 
             message = AsyncMock()
             message.data = json.dumps(payload).encode()
-            consumer = Consumer(factory, retry_seconds=0.001)
+            consumer = Consumer(factory, AsyncMock(), retry_seconds=0.001)
             try:
                 await consumer.process(message)
                 message.nak.assert_awaited_once()

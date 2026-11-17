@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import nats
 from nats.js.api import AckPolicy, ConsumerConfig, StorageType
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from vehicle_detection.bootstrap.configuration.settings import Settings
@@ -26,6 +26,9 @@ from vehicle_detection.detection.infrastructure.postgres.repositories.detection_
     PostgresDetectionRepository,
 )
 from vehicle_detection.detection.interface.messaging.consumer import Consumer
+from vehicle_detection.detection.interface.messaging.dead_letter_publisher import (
+    DeadLetterPublisher,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +63,7 @@ async def run():
     task = None
     stop = asyncio.Event()
     created = False
+    dlq_created = False
     try:
         await js.add_stream(name=stream, subjects=[subject], storage=StorageType.FILE)
         created = True
@@ -76,7 +80,10 @@ async def run():
             async with sessions() as session:
                 yield IngestDetection(PostgresDetectionRepository(session), session)
 
-        task = asyncio.create_task(Consumer(factory).run(subscription, stop))
+        dead_letters = DeadLetterPublisher(js, f"{stream}_DLQ", f"{subject}.dlq")
+        await dead_letters.ensure_stream()
+        dlq_created = True
+        task = asyncio.create_task(Consumer(factory, dead_letters).run(subscription, stop))
         logger.info("Benchmark consumer started")
         rng = random.Random(1234)
         vehicles = build_vehicle_pool(rng)
@@ -172,6 +179,8 @@ async def run():
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        if dlq_created:
+            await js.delete_stream(f"{stream}_DLQ")
         if created:
             logger.info("Deleting temporary stream=%s", stream)
             await js.delete_stream(stream)

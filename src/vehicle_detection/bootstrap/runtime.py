@@ -18,6 +18,9 @@ from vehicle_detection.detection.infrastructure.postgres.repositories.detection_
     PostgresDetectionRepository,
 )
 from vehicle_detection.detection.interface.messaging.consumer import Consumer
+from vehicle_detection.detection.interface.messaging.dead_letter_publisher import (
+    DeadLetterPublisher,
+)
 
 
 async def run() -> None:
@@ -62,6 +65,15 @@ async def run() -> None:
                 )
             )
         logging.info("Created NATS JetStream stream")
+        dead_letters = DeadLetterPublisher(
+            js,
+            settings.dlq_stream,
+            settings.dlq_subject,
+            settings.dlq_max_age_seconds,
+            settings.dlq_max_bytes,
+        )
+        await dead_letters.ensure_stream()
+        logging.info("DLQ ready: stream=%s subject=%s", settings.dlq_stream, settings.dlq_subject)
         subscription = await js.pull_subscribe(
             settings.subject,
             durable=settings.durable,
@@ -75,7 +87,7 @@ async def run() -> None:
                 yield IngestDetection(PostgresDetectionRepository(session), session)
 
         logging.info("Starting consumer...")
-        consumer = Consumer(service_factory, retry_seconds=settings.retry_seconds)
+        consumer = Consumer(service_factory, dead_letters, retry_seconds=settings.retry_seconds)
         worker = asyncio.create_task(consumer.run(subscription, stop))
         logging.info("Consumer started")
 

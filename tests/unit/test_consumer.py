@@ -31,13 +31,15 @@ class TestConsumer:
         async def factory():
             yield service
 
-        asyncio.run(Consumer(factory).process(message))
+        dead_letters = AsyncMock()
+        asyncio.run(Consumer(factory, dead_letters).process(message))
+        dead_letters.publish.assert_not_awaited()
         assert calls == ["commit", "ack"]
 
     def test_rejects_invalid(self, caplog):
         message, factory = AsyncMock(), Mock()
         message.data = b"not-json"
-        asyncio.run(Consumer(factory).process(message))
+        asyncio.run(Consumer(factory, AsyncMock()).process(message))
         message.ack.assert_awaited_once()
         factory.assert_not_called()
         assert "invalid_event" in caplog.text
@@ -56,7 +58,8 @@ class TestConsumer:
         async def factory():
             yield service
 
-        consumer = Consumer(factory, retry_seconds=0.001)
+        dead_letters = AsyncMock()
+        consumer = Consumer(factory, dead_letters, retry_seconds=0.001)
         if transient:
             asyncio.run(consumer.process(message))
             message.nak.assert_awaited_once_with(delay=0.001)
@@ -64,6 +67,7 @@ class TestConsumer:
             with pytest.raises(RuntimeError):
                 asyncio.run(consumer.process(message))
         message.ack.assert_not_awaited()
+        dead_letters.publish.assert_not_awaited()
 
     def test_fetch_timeout(self):
         async def scenario():
@@ -75,6 +79,6 @@ class TestConsumer:
                 raise TimeoutError
 
             subscription.fetch.side_effect = fetch
-            await Consumer(Mock()).run(subscription, stop)
+            await Consumer(Mock(), AsyncMock()).run(subscription, stop)
 
         asyncio.run(scenario())
