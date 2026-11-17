@@ -1,10 +1,10 @@
 # Vehicle detection ingestion
 
-Servicio Python para consumir detecciones de cámaras desde NATS JetStream, validar el contrato y persistirlas en PostgreSQL. Implementación asistida con OpenAI Codex para diseño, código, documentación y pruebas.
+Python service that consumes camera detections from NATS JetStream, validates the event contract, and persists them in PostgreSQL. OpenAI Codex assisted with design, code, documentation, and tests.
 
-## Ejecución
+## Running the service
 
-Requisitos: Make y Docker con Compose. Para desarrollo local: Python 3.12 y Poetry 2. Ejecutar los comandos desde la raíz del repositorio.
+Requirements: Make and Docker with Compose. For local development: Python 3.12 and Poetry 2. Run commands from the repository root.
 
 ```bash
 make up
@@ -16,33 +16,33 @@ python generator/event_generator.py --rate 100 --count 1000
 docker compose logs -f app
 ```
 
-Esperar readiness antes de publicar: el servicio crea el stream al arrancar. Las herramientas originales se ejecutan desde el host, por fuera del servicio: `generator/event_generator.py`, `generator/cameras.json` y `examples/print_events.py`. La semilla no reproduce UUIDs ni timestamps.
+Wait for readiness before publishing: the service creates the stream at startup. The original tools run on the host, outside the service: `generator/event_generator.py`, `generator/cameras.json`, and `examples/print_events.py`. The random seed does not make UUIDs or timestamps reproducible.
 
-Para inspeccionar eventos en vivo:
+To inspect live events:
 
 ```bash
 python examples/print_events.py
 ```
 
-El ejemplo se conecta a `nats://localhost:4222`. Los mensajes anteriores a su suscripción no se muestran: este ejemplo sigue usando NATS Core.
+The example connects to `nats://localhost:4222`. Messages published before it subscribes are not displayed: this example still uses Core NATS.
 
-Consultar persistencia:
+To inspect stored detections:
 
 ```bash
 docker compose exec postgres psql -U detection -d detection -c 'SELECT id, event_id, camera_id, detected_at FROM vehicle_detections ORDER BY id DESC LIMIT 10;'
 ```
 
-`docker compose down` detiene los servicios conservando datos. `docker compose down -v` borra los volúmenes y todos los datos locales.
+`docker compose down` stops the services while preserving data. `docker compose down -v` removes the volumes and all local data.
 
-Para borrar todas las detecciones de PostgreSQL con el servicio `postgres` en ejecución:
+To delete all detections from PostgreSQL while the `postgres` service is running:
 
 ```bash
 make clear-detections
 ```
 
-Este comando ejecuta `TRUNCATE TABLE public.vehicle_detections`: elimina todas las filas sin reiniciar la secuencia de IDs. No vacía los streams de NATS; los eventos pendientes pueden volver a poblar la tabla mientras la aplicación esté consumiendo.
+This command runs `TRUNCATE TABLE public.vehicle_detections`: it removes all rows without resetting the ID sequence. It does not empty the NATS streams; pending events may populate the table again while the application is consuming messages.
 
-## Desarrollo y configuración
+## Development and configuration
 
 ```bash
 make install
@@ -51,63 +51,62 @@ docker compose run --rm migrate
 poetry run vehicle-detection
 ```
 
-`make install` ejecuta `pip install poetry` y luego `poetry install`. Si Poetry 2 ya está instalado, se puede ejecutar directamente `poetry install`.
+`make install` runs `pip install poetry` followed by `poetry install`. If Poetry 2 is already installed, you can run `poetry install` directly.
 
-Comandos disponibles en el Makefile:
+Available Makefile commands:
 
-| Comando | Acción |
+| Command | Action |
 | --- | --- |
-| `make install` | Instala Poetry y las dependencias del proyecto. |
-| `make up` | Construye y levanta los servicios de Compose en segundo plano, esperando a que estén disponibles. |
-| `make test` | Ejecuta las pruebas unitarias de `tests/unit`. |
-| `make integration` | Ejecuta las pruebas de `tests/integration` con `RUN_INTEGRATION=1`. |
-| `make coverage` | Ejecuta la suite completa con integraciones habilitadas e informa cobertura y líneas sin cubrir. |
-| `make benchmark` | Ejecuta el benchmark de ingesta. |
-| `make clear-detections` | Elimina todas las filas de `public.vehicle_detections` mediante el contenedor de PostgreSQL. |
+| `make install` | Installs Poetry and the project dependencies. |
+| `make up` | Builds and starts the Compose services in the background, waiting until they are ready. |
+| `make test` | Runs the unit tests in `tests/unit`. |
+| `make integration` | Runs the tests in `tests/integration` with `RUN_INTEGRATION=1`. |
+| `make coverage` | Runs the full suite with integration tests enabled and reports coverage and uncovered lines. |
+| `make benchmark` | Runs the ingestion benchmark. |
+| `make clear-detections` | Deletes all rows from `public.vehicle_detections` through the PostgreSQL container. |
 
-Los comandos de integración, cobertura y benchmark requieren NATS y PostgreSQL accesibles y las migraciones aplicadas; no levantan los servicios automáticamente.
+The integration, coverage, and benchmark commands require accessible NATS and PostgreSQL services with migrations applied; they do not start the services automatically.
 
-`poetry.lock` se incluye en el repositorio y fija las versiones de las dependencias, incluidas las transitivas. Tanto la instalación local como Docker utilizan ese archivo. El build verifica que esté sincronizado con `pyproject.toml` antes de instalar; si se modifican dependencias, ejecutar `poetry lock` y entregar ambos archivos actualizados.
+`poetry.lock` is included in the repository and pins dependency versions, including transitive dependencies. Both local installation and Docker use this file. The build checks that it is synchronized with `pyproject.toml` before installing; if dependencies change, run `poetry lock` and include both updated files.
 
-`.env.example` documenta las variables `DETECTION_*`. El servicio lee el entorno del proceso; exportar las variables que se quieran cambiar. Compose suministra sus propias direcciones internas. Credenciales y puertos publicados son únicamente para desarrollo.
+`.env.example` documents the `DETECTION_*` variables. The service reads the process environment; export any variables you want to change. Compose supplies its own internal addresses. Credentials and exposed ports are intended for development only.
 
-Los paquetes y entrypoints de la solución están dentro de `src/`; las herramientas originales del challenge permanecen en `generator/` y `examples/`. Los tests están en `tests/`, las migraciones SQL en `flyway/sql/`. No se crean tablas durante el arranque; Flyway debe haber terminado antes.
+The application's packages and entry points are in `src/`; the original challenge tools remain in `generator/` and `examples/`. Tests are in `tests/`, and SQL migrations are in `flyway/sql/`. No tables are created at startup; Flyway must finish first.
 
-## Arquitectura y decisiones
+## Architecture and decisions
 
-- Dominio inmutable con dataclasses, independiente de Pydantic, SQLAlchemy y NATS.
-- DTOs Pydantic estrictos en la interfaz de mensajería. Se acepta cualquier `schema_version` entero positivo si el evento cumple la estructura y validaciones actuales; se rechazan campos adicionales, tanto en la raíz como en los objetos anidados. El número de versión se conserva, pero no selecciona un contrato diferente.
-- Servicio de ingesta con repositorio concreto y AsyncSession inyectados por constructor, sin interfaces ni contenedor DI.
-- Repositorio SQLAlchemy asíncrono con Psycopg, mapper y entidad de persistencia.
-- El servicio controla commit/rollback; el consumidor confirma después de finalizarlo.
-- PostgreSQL conserva un registro histórico por detección, con índices por cámara/fecha y patente/fecha. `id BIGINT GENERATED ALWAYS AS IDENTITY` es PK; `event_id UUID UNIQUE NOT NULL` proporciona idempotencia. Los huecos en la secuencia son normales, incluso al intentar insertar duplicados.
-- `ON CONFLICT (event_id) DO NOTHING`: primera escritura prevalece, sin actualizar detecciones históricas.
-- JetStream persiste eventos en disco y entrega a un consumidor durable pull. Procesamiento secuencial, una transacción por evento y máximo un mensaje pendiente. Memoria y concurrencia acotadas.
+- Immutable domain models built with dataclasses, independent of Pydantic, SQLAlchemy, and NATS.
+- Strict Pydantic DTOs at the messaging interface. Any positive integer `schema_version` is accepted if the event meets the current structure and validation rules; extra fields are rejected at both the root and nested object levels. The version number is preserved but does not select a different contract.
+- Ingestion service with a concrete repository and AsyncSession injected through the constructor, without interfaces or a dependency injection container.
+- Asynchronous SQLAlchemy repository using Psycopg, a mapper, and a persistence entity.
+- The service controls commit/rollback; the consumer acknowledges the message after the service completes.
+- PostgreSQL keeps a historical record for each detection, with indexes on camera/date and license plate/date. `id BIGINT GENERATED ALWAYS AS IDENTITY` is the primary key; `event_id UUID UNIQUE NOT NULL` provides idempotency. Gaps in the sequence are normal, including when duplicate inserts are attempted.
+- `ON CONFLICT (event_id) DO NOTHING`: the first write wins, without updating historical detections.
+- JetStream persists events to disk and delivers them to a durable pull consumer. Processing is sequential, with one transaction per event and at most one unacknowledged message. Memory usage and concurrency are bounded.
 
-El stream retiene hasta 24 horas o 1 GiB. La entrega al menos una vez se limita a mensajes almacenados y todavía retenidos. El generador original publica mediante Core NATS: no recibe confirmación de persistencia del broker. No se promete exactamente una vez de extremo a extremo. Un crash después del commit y antes del ack provoca reentrega, resuelta por la restricción única.
+The stream retains events for up to 24 hours or 1 GiB. At-least-once delivery applies only to messages that have been stored and are still retained. The original generator publishes through Core NATS: it does not receive confirmation that the broker has persisted the message. End-to-end exactly-once processing is not guaranteed. A crash after commit but before acknowledgment causes redelivery, which the unique constraint handles.
 
-Los mensajes inválidos se registran sin imprimir el payload y se publican en una DLQ persistente. El original se confirma únicamente después de recibir la confirmación de almacenamiento del rechazo. Los errores operacionales de PostgreSQL generan rollback, NAK y espera de cinco segundos. Los errores inesperados terminan el proceso con código distinto de cero y dejan el mensaje pendiente. SIGTERM detiene nuevas lecturas y concede treinta segundos al trabajo en curso.
+Invalid messages are logged without printing their payload and published to a persistent DLQ. The original message is acknowledged only after storage of the rejection has been confirmed. PostgreSQL operational errors trigger a rollback, a NAK, and a five-second wait. Unexpected errors terminate the process with a nonzero exit code and leave the message pending. SIGTERM stops new reads and allows thirty seconds for work in progress to finish.
 
-## Observabilidad
+## Observability
 
-- `/health/live`: respuesta del proceso.
-- `/health/ready`: PostgreSQL accesible, conexión NATS activa y consumidor vivo.
-- Logs en texto: timestamp, nivel, logger, mensaje y contexto disponible (resultado, event_id y errores).
+- `/health/live`: checks that the process responds.
+- `/health/ready`: checks that PostgreSQL is accessible, the NATS connection is active, and the consumer is running.
+- Text logs: timestamp, level, logger, message, and available context (result, event_id, and errors).
 
-PostgreSQL es la fuente para el conteo persistido. El benchmark conserva sus mediciones locales de rendimiento.
+PostgreSQL is the source for the persisted detection count. The benchmark keeps its own local performance measurements.
 
-## Eventos rechazados (DLQ)
+## Rejected events (DLQ)
 
-La aplicación crea `VEHICLE_DETECTIONS_DLQ` sobre `camera.events.vehicle.dlq` antes de iniciar el consumidor. Conserva los rechazos de validación durante siete días o hasta 100 MiB; al alcanzar esos límites se eliminan los más antiguos. Se utiliza el volumen persistente de NATS existente. PostgreSQL no requiere migraciones adicionales.
+The application creates `VEHICLE_DETECTIONS_DLQ` on `camera.events.vehicle.dlq` before starting the consumer. It retains validation rejections for seven days or up to 100 MiB; the oldest records are removed when those limits are reached. It uses the existing persistent NATS volume. No additional PostgreSQL migrations are required.
 
-La DLQ recibe JSON inválido, campos incorrectos o adicionales y valores de `schema_version` que no sean enteros positivos. No recibe duplicados válidos ni errores de PostgreSQL, que mantienen el tratamiento habitual. Si la publicación del rechazo falla, el consumidor registra el error e intenta NAK con la espera configurada; nunca hace ack del original. Si también falla el NAK, el error termina el servicio y el original queda pendiente.
+The DLQ receives invalid JSON, incorrect or extra fields, and `schema_version` values that are not positive integers. It does not receive valid duplicates or PostgreSQL errors, which retain their usual handling. If publishing a rejection fails, the consumer logs the error and attempts a NAK with the configured delay; it never acknowledges the original message. If the NAK also fails, the error terminates the service and the original message remains pending.
 
-Cada rechazo contiene `rejection_id`, fecha UTC, subject/stream/secuencia originales, errores de validación y los campos `payload_encoding` y `payload`. Si los bytes originales son UTF-8 válidos, se conservan como string con `payload_encoding: "utf-8"`, incluso si el JSON está malformado. En caso contrario se usa `payload_encoding: "base64"`. Ambas representaciones permiten recuperar los bytes exactos, sin reemplazar caracteres ni normalizar el contenido.
+Each rejection contains a `rejection_id`, a UTC timestamp, the original subject/stream/sequence, validation errors, and the `payload_encoding` and `payload` fields. If the original bytes are valid UTF-8, they are preserved as a string with `payload_encoding: "utf-8"`, even if the JSON is malformed. Otherwise, `payload_encoding: "base64"` is used. Both representations allow the exact bytes to be recovered without replacing characters or normalizing the content.
 
+A valid `event_id` is not required. `Nats-Msg-Id` is built from the original stream and sequence: JetStream deduplicates messages for 120 seconds. Duplicates may appear outside that window; `rejection_id` allows them to be identified. Exactly-once processing is not guaranteed.
 
-No se requiere `event_id` válido. `Nats-Msg-Id` se construye con stream y secuencia originales: JetStream deduplica durante 120 segundos. Fuera de esa ventana pueden aparecer duplicados; `rejection_id` permite identificarlos. No se promete exactamente una vez.
-
-Para probar el envío a la DLQ, con las dependencias de `requirements.txt` instaladas:
+To test delivery to the DLQ, with the dependencies from `requirements.txt` installed:
 
 ```bash
 make up
@@ -116,32 +115,32 @@ python generator/invalid_event_generator.py
 docker compose exec app detection-dlq --limit 20
 ```
 
-El script publica siete mensajes: JSON malformado, bytes no UTF-8, UUID inválido, ausencia de `camera`, confianza fuera de rango, `schema_version=0` y un campo adicional. Los envía al subject de origen y la aplicación los valida y deriva a la DLQ. Espera confirmación de almacenamiento en JetStream; esa confirmación no implica que el consumidor ya haya terminado de procesarlos. Si todavía no aparecen en la consulta, repetirla después de unos segundos.
+The script publishes seven messages: malformed JSON, non-UTF-8 bytes, an invalid UUID, a missing `camera`, an out-of-range confidence value, `schema_version=0`, and an extra field. It sends them to the source subject, and the application validates and routes them to the DLQ. It waits for JetStream to confirm storage; that confirmation does not mean the consumer has finished processing them. If they do not appear in the query yet, try again after a few seconds.
 
-Para enviar un solo caso, usar `python generator/invalid_event_generator.py --case invalid-confidence`. También acepta `--nats-url` y `--subject`; `--help` muestra todos los casos disponibles.
+To send a single case, use `python generator/invalid_event_generator.py --case invalid-confidence`. The script also accepts `--nats-url` and `--subject`; `--help` lists all available cases.
 
-Después de actualizar el código, registrar el comando:
+After updating the code, register the command:
 
 ```bash
 poetry install --only-root
 poetry run detection-dlq --limit 20
 ```
 
-También se puede ejecutar dentro del contenedor actualizado:
+You can also run it inside the updated container:
 
 ```bash
 docker compose exec app detection-dlq --limit 20
 ```
 
-La consulta muestra primero los rechazos más recientes, un JSON por línea. Lee directamente el stream: no crea consumidores, no confirma mensajes ni elimina datos. Una DLQ vacía no produce líneas; si no existe, se informa un error. `--limit` debe ser positivo.
+The query displays the most recent rejections first, with one JSON record per line. It reads the stream directly: it does not create consumers, acknowledge messages, or delete data. An empty DLQ produces no output; a missing DLQ produces an error. `--limit` must be positive.
 
-Configurar nombre, subject y retención con `DETECTION_DLQ_STREAM`, `DETECTION_DLQ_SUBJECT`, `DETECTION_DLQ_MAX_AGE_SECONDS` y `DETECTION_DLQ_MAX_BYTES`. La retención mínima es 120 segundos para cubrir la ventana de deduplicación. Los subjects deben ser literales y distintos. Si el stream existente tiene una configuración incompatible, el arranque falla explicando el campo; no se destruyen datos ni se reconfigura automáticamente.
+Configure the name, subject, and retention using `DETECTION_DLQ_STREAM`, `DETECTION_DLQ_SUBJECT`, `DETECTION_DLQ_MAX_AGE_SECONDS`, and `DETECTION_DLQ_MAX_BYTES`. The minimum retention is 120 seconds to cover the deduplication window. Subjects must be literal and distinct. If the existing stream has an incompatible configuration, startup fails with an explanation of the field; no data is destroyed and no automatic reconfiguration takes place.
 
-El escape del texto en JSON, Base64 cuando corresponde y los metadatos aumentan el tamaño del mensaje. Si el rechazo supera el máximo aceptado por NATS, su publicación falla y el original queda pendiente; no se trunca el payload. La retención del stream de origen sigue siendo el límite de recuperación si la DLQ permanece indisponible. Esta versión no incorpora replay automático.
+JSON escaping, Base64 encoding when needed, and metadata increase the message size. If a rejection exceeds the maximum size accepted by NATS, publishing fails and the original message remains pending; the payload is not truncated. The source stream's retention remains the recovery limit if the DLQ stays unavailable. This version does not include automatic replay.
 
-El benchmark utiliza un stream DLQ temporal independiente y lo elimina al finalizar, sin escribir rechazos en la DLQ del servicio.
+The benchmark uses a separate temporary DLQ stream and deletes it when finished, without writing rejections to the service's DLQ.
 
-## Pruebas
+## Tests
 
 ```bash
 make test
@@ -151,51 +150,49 @@ make integration
 make coverage
 ```
 
-Las pruebas se concentran en comportamientos del servicio:
+Tests focus on service behavior:
 
-- Unitarias: aceptar eventos válidos, rechazar datos inválidos, confirmar o revertir transacciones, confirmar mensajes procesados y reintentar ante fallos. También verifican que la DLQ conserve el contenido original y que su consulta devuelva los rechazos más recientes.
-- Integración: guardar una sola detección ante duplicados concurrentes, procesar una reentrega después de commit sin ack y consultar rechazos sin duplicarlos ni eliminarlos. Usan PostgreSQL y NATS reales.
+- Unit tests: accepting valid events, rejecting invalid data, committing or rolling back transactions, acknowledging processed messages, and retrying after failures. They also verify that the DLQ preserves the original content and that queries return the most recent rejections.
+- Integration tests: storing a single detection when duplicates arrive concurrently, processing a redelivery after commit without acknowledgment, and querying rejections without duplicating or deleting them. These use real PostgreSQL and NATS services.
 
-`RUN_INTEGRATION=1` habilita las integraciones; requieren servicios migrados y accesibles. Usar una base dedicada a pruebas: las pruebas insertan y eliminan únicamente sus UUIDs.
+`RUN_INTEGRATION=1` enables integration tests; they require accessible services with migrations applied. Use a dedicated test database: the tests insert and delete only records with their own UUIDs.
 
-`make coverage` informa la cobertura del servicio, excluyendo herramientas y sin exigir un porcentaje mínimo. Para medirla de forma completa deben ejecutarse también las pruebas de integración.
+`make coverage` reports service coverage, excluding tools and without enforcing a minimum percentage. Integration tests must also run for a complete measurement.
 
-## Rendimiento
+## Performance
 
-Con servicios levantados y dependencias instaladas:
+With the services running and dependencies installed:
 
 ```bash
 make benchmark
 ```
 
-Ejecutar desde la raíz del repositorio. El benchmark reutiliza el generador externo sin empaquetarlo; para otra ubicación usar `poetry run python -m vehicle_detection.tools.benchmark --generator-dir /ruta/al/generator`.
+Run from the repository root. The benchmark reuses the external generator without packaging it; for a different location, use `poetry run python -m vehicle_detection.tools.benchmark --generator-dir /path/to/generator`.
 
-Publica 1.000 eventos por escenario a frecuencias objetivo de 10, 100 y 500 eventos/s, sobre subject y stream aislados. Usa confirmaciones de publicación JetStream; informa tasa real, filas persistidas, tiempo total y tiempo de drenaje. Espera hasta 120 segundos después de publicar. Limpia sus propias filas y stream al finalizar. Comparte la base de datos: ejecutar sin otra carga para comparar resultados.
+It publishes 1,000 events per scenario at target rates of 10, 100, and 500 events/s, using an isolated subject and stream. It uses JetStream publish acknowledgments and reports the actual rate, persisted rows, total time, and drain time. It waits up to 120 seconds after publishing. It removes its own rows and stream when finished. It shares the database: run without competing workloads to compare results.
 
-Los logs de texto se escriben en stderr: conexión, creación del stream, inicio y fin de cada escenario, progreso cada cinco segundos, espera de persistencia, errores y limpieza. Los resultados JSON permanecen en stdout.
+Text logs go to stderr: connection, stream creation, the start and end of each scenario, progress every five seconds, waiting for persistence, errors, and cleanup. JSON results remain on stdout.
 
-Registrar hardware, versiones, carga competidora y salida JSON al reportar resultados. No se incluyen cifras inventadas ni se garantiza una tasa antes de medirla.
+Record hardware, versions, competing workloads, and JSON output when reporting results. No fabricated figures are included, and no throughput is guaranteed before measurement.
 
 _________________________
 
-## Preparación para producción
+## Production readiness
 
-La aplicación ya cuenta con validación de eventos, idempotencia por `event_id`, transacciones, ACK después del commit, DLQ y endpoints de salud. Para llevarla a producción falta completar la operación ante fallos y validar su capacidad con carga real. Las siguientes mejoras son trabajo pendiente, salvo las capacidades actuales indicadas explícitamente.
+The application already provides event validation, idempotency through `event_id`, transactions, ACK after commit, a DLQ, and health endpoints. Moving to production requires further work on operating through failures and validating capacity under real load. The following improvements are pending, except for the existing capabilities explicitly mentioned.
 
-1. **Seguridad del despliegue.** Reemplazar las credenciales fijas del Compose por secretos administrados, configurar autenticación y TLS para NATS y conexiones seguras a PostgreSQL, y restringir los puertos de infraestructura a una red privada. Separar el usuario de migraciones del usuario de ingesta con permisos mínimos y ejecutar el contenedor con un usuario sin privilegios.
+1. **Deployment security.** Replace the fixed Compose credentials with managed secrets, configure authentication and TLS for NATS and secure PostgreSQL connections, and restrict infrastructure ports to a private network. Separate the migration user from the ingestion user with least-privilege permissions, and run the container as an unprivileged user.
 
-2. **Recuperación y disponibilidad.** Actualmente hay una sola instancia de PostgreSQL y NATS, con datos en directorios locales. Incorporar backups automáticos, pruebas de restauración y objetivos explícitos de tiempo de recuperación y pérdida de datos tolerable. Evaluar [recuperación a un momento determinado en PostgreSQL (PITR)](https://www.postgresql.org/docs/16/continuous-archiving.html) y dimensionar réplicas y failover según la disponibilidad requerida.
+2. **Recovery and availability.** There is currently a single instance each of PostgreSQL and NATS, with data in local directories. Add automated backups, restore tests, and explicit recovery time and acceptable data loss objectives. Evaluate [PostgreSQL point-in-time recovery (PITR)](https://www.postgresql.org/docs/16/continuous-archiving.html) and plan replicas and failover according to availability requirements.
 
-3. **Publicación confirmada desde el origen.** El generador usa Core NATS y no verifica que JetStream haya almacenado cada evento. El productor real debería esperar la confirmación de almacenamiento y reintentar conservando el mismo `event_id`. Los streams también deben estar aprovisionados antes de publicar. La [documentación de NATS](https://github.com/nats-io/nats.docs/blob/master/nats-concepts/jetstream/streams.md) describe la diferencia entre publicación mediante Core y publicación confirmada mediante JetStream.
+3. **Confirmed publishing at the source.** The generator uses Core NATS and does not verify that JetStream has stored each event. The production publisher should wait for storage confirmation and retry using the same `event_id`. Streams must also be provisioned before publishing. The [NATS documentation](https://github.com/nats-io/nats.docs/blob/master/nats-concepts/jetstream/streams.md) explains the difference between Core publishing and confirmed JetStream publishing.
 
-4. **Métricas y alertas.** Complementar los logs y health checks con métricas de eventos procesados, duplicados, rechazos, reintentos, latencia y mensajes pendientes. Configurar alertas por falta de progreso, crecimiento de la DLQ y espacio en disco. Responder al health check no garantiza que la ingesta esté al día.
+4. **Metrics and alerts.** Supplement logs and health checks with metrics for processed events, duplicates, rejections, retries, latency, and pending messages. Configure alerts for lack of progress, DLQ growth, and disk space. A successful health check does not guarantee that ingestion is up to date.
 
-5. **Manejo operativo de errores.** Los reintentos de PostgreSQL esperan cinco segundos y los errores inesperados terminan el proceso. El Compose ya configura `restart: always` para la aplicación; falta detectar y alertar sobre reinicios repetidos, evaluar reintentos con espera progresiva y variación aleatoria, y documentar procedimientos de diagnóstico y recuperación. Incorporar reprocesamiento controlado de la DLQ con trazabilidad, conservando la idempotencia.
+5. **Operational error handling.** PostgreSQL retries wait five seconds, and unexpected errors terminate the process. Compose already sets `restart: always` for the application; remaining work includes detecting and alerting on repeated restarts, evaluating retries with exponential backoff and jitter, and documenting diagnostic and recovery procedures. Add controlled DLQ reprocessing with traceability while preserving idempotency.
 
-6. **Capacidad y retención.** Se procesa un evento por vez, con una transacción por evento y `max_ack_pending=1`. Medir carga sostenida y picos antes de decidir concurrencia, lotes o escalado; agregar instancias que compartan el mismo consumidor durable no elimina ese límite de mensajes pendientes. Dimensionar la retención del stream, actualmente de 24 horas o 1 GiB, según el volumen y la interrupción tolerable: los [límites de JetStream](https://github.com/nats-io/nats.docs/blob/master/using-nats/jetstream/model_deep_dive.md) pueden eliminar eventos todavía pendientes. Definir también políticas de archivo o eliminación en PostgreSQL y evaluar particionado si el volumen lo requiere.
+6. **Capacity and retention.** Events are processed one at a time, with one transaction per event and `max_ack_pending=1`. Measure sustained and peak loads before choosing concurrency, batching, or scaling; adding instances that share the same durable consumer does not remove this limit on unacknowledged messages. Size stream retention, currently 24 hours or 1 GiB, according to volume and acceptable outage duration: [JetStream limits](https://github.com/nats-io/nats.docs/blob/master/using-nats/jetstream/model_deep_dive.md) can remove events that are still pending. Also define archiving or deletion policies in PostgreSQL and evaluate partitioning if the volume requires it.
 
-7. **Pruebas y despliegues automatizados.** Incorporar CI que ejecute pruebas unitarias e integraciones con PostgreSQL y NATS reales en cada cambio. Ampliar las pruebas de fallos con reinicios, cortes de conexión, disco lleno y recuperación de la DLQ. Validar migraciones y compatibilidad entre versiones, y definir cómo volver a una versión anterior. Las pruebas existentes cubren algunos fallos, pero no certifican toda la operación.
+7. **Automated testing and deployments.** Add CI that runs unit and integration tests with real PostgreSQL and NATS services on every change. Expand failure testing to cover restarts, connection loss, full disks, and DLQ recovery. Validate migrations and compatibility between versions, and define how to roll back to an earlier version. The existing tests cover some failures but do not certify the entire operation.
 
-8. **Contrato y calidad de datos.** Actualmente, un `event_id` existente con contenido diferente se descarta como duplicado sin detectar la discrepancia. Definir si esa situación requiere una alerta o auditoría. Establecer una estrategia de evolución del esquema y reglas de acceso y conservación para patentes, ubicaciones y payloads de la DLQ.
-
-Para una primera puesta en producción, priorizar seguridad, backups con restauración probada, publicación confirmada, alertas y pruebas de recuperación. Dimensionar concurrencia y alta disponibilidad con el volumen esperado y el tiempo de caída tolerable.
+8. **Contract and data quality.** An existing `event_id` with different content is currently discarded as a duplicate without detecting the discrepancy. Decide whether this situation requires an alert or an audit. Establish a schema evolution strategy and access and retention rules for license plates, locations, and DLQ payloads.
