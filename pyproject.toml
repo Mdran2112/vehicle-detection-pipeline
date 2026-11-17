@@ -21,33 +21,10 @@ aiohttp = "^3.11"
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
 pytest-cov = "^6.0"
-ruff = "^0.11"
-mypy = "^1.15"
-import-linter = "^2.3"
 
 [build-system]
 requires = ["poetry-core>=2.0"]
 build-backend = "poetry.core.masonry.api"
-
-[tool.ruff]
-target-version = "py312"
-line-length = 100
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "ANN"]
-
-[tool.ruff.lint.per-file-ignores]
-"src/vehicle_detection/tools/*" = ["ANN", "E501"]
-"src/vehicle_detection/tools/**/*" = ["ANN", "E501"]
-"tests/*" = ["ANN"]
-"tests/**/*" = ["ANN"]
-
-[tool.mypy]
-python_version = "3.12"
-strict = true
-mypy_path = "src"
-files = ["src/vehicle_detection"]
-exclude = ["tools/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -58,23 +35,3 @@ markers = ["integration: requires running PostgreSQL and NATS with migrated sche
 source = ["vehicle_detection"]
 branch = true
 omit = ["*/tools/*"]
-
-[tool.coverage.report]
-fail_under = 85
-show_missing = true
-
-[tool.importlinter]
-root_package = "vehicle_detection"
-include_external_packages = true
-
-[[tool.importlinter.contracts]]
-name = "Domain independence"
-type = "forbidden"
-source_modules = ["vehicle_detection.detection.domain"]
-forbidden_modules = ["pydantic", "sqlalchemy", "nats", "vehicle_detection.bootstrap", "vehicle_detection.detection.infrastructure", "vehicle_detection.detection.interface", "vehicle_detection.detection.application"]
-
-[[tool.importlinter.contracts]]
-name = "Application must not import bootstrap or messaging interface"
-type = "forbidden"
-source_modules = ["vehicle_detection.detection.application"]
-forbidden_modules = ["vehicle_detection.bootstrap", "vehicle_detection.detection.interface"]

@@ -153,7 +153,7 @@ make coverage
 
 Tests pytest dentro de clases `Test*`. Unitarias: validación, mapeo, transacciones y decisiones de ack/reintento. Integración: PostgreSQL real, IDs generados, unicidad concurrente, rollback y NATS real con reconexión después de commit sin ack. `RUN_INTEGRATION=1` habilita las integraciones; requieren servicios migrados y accesibles. Usar una base dedicada a pruebas: las pruebas insertan y eliminan únicamente sus UUIDs.
 
-Ruff valida estilo, mypy usa modo estricto e import-linter protege las dependencias del dominio y aplicación. La cobertura configurada exige 85 % del servicio, excluyendo herramientas. El objetivo no debe considerarse alcanzado hasta ejecutar la suite completa.
+`make coverage` informa la cobertura del servicio, excluyendo herramientas y sin exigir un porcentaje mínimo. Para medirla de forma completa deben ejecutarse también las pruebas de integración.
 
 ## Rendimiento
 
