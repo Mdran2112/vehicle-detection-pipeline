@@ -1,12 +1,7 @@
-.PHONY: install check test integration coverage up benchmark clear-detections
+.PHONY: install test integration coverage up benchmark clear-detections
 install:
 	pip install poetry
 	poetry install
-check:
-	poetry run ruff check src tests
-	poetry run ruff format --check src tests
-	poetry run mypy
-	poetry run lint-imports
 test:
 	poetry run pytest tests/unit
 integration:

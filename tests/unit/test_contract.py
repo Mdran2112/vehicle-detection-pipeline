@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from vehicle_detection.detection.interface.messaging.event import DetectionEvent
-from vehicle_detection.detection.domain.mappers.detection_event_mapper import (
+from vehicle_detection.detection.interface.messaging.mappers.detection_event_mapper import (
     DetectionEventMapper,
 )
 

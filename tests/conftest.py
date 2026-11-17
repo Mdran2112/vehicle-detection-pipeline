@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from vehicle_detection.detection.domain.mappers.detection_event_mapper import (
+from vehicle_detection.detection.interface.messaging.mappers.detection_event_mapper import (
     DetectionEventMapper,
 )
 

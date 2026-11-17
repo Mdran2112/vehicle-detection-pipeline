@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vehicle_detection.detection.domain.persistence_result import PersistenceResult
 from vehicle_detection.detection.domain.detection import Detection
-from vehicle_detection.detection.domain.mappers.detection_mapper import DetectionMapper
+from vehicle_detection.detection.infrastructure.postgres.mappers.detection_mapper import DetectionMapper
 from vehicle_detection.detection.infrastructure.postgres.entity.detection import DetectionEntity
 
 

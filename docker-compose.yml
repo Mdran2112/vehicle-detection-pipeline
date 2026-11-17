@@ -47,6 +47,7 @@ services:
       nats: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
     stop_grace_period: 35s
+    restart: always
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health/ready', timeout=3)"]
       interval: 30s

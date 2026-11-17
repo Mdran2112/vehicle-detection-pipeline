@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
 from vehicle_detection.detection.application.ingest import IngestDetection
-from vehicle_detection.detection.domain.mappers.detection_event_mapper import (
+from vehicle_detection.detection.interface.messaging.mappers.detection_event_mapper import (
     DetectionEventMapper,
 )
 from vehicle_detection.detection.interface.messaging.dead_letter_publisher import (

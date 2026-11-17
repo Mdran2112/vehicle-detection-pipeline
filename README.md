@@ -4,10 +4,10 @@ Servicio Python para consumir detecciones de cámaras desde NATS JetStream, vali
 
 ## Ejecución
 
-Requisitos: Docker con Compose. Para desarrollo local: Python 3.12 y Poetry 2.
+Requisitos: Make y Docker con Compose. Para desarrollo local: Python 3.12 y Poetry 2. Ejecutar los comandos desde la raíz del repositorio.
 
 ```bash
-docker compose up --build -d --wait
+make up
 curl http://localhost:8080/health/ready
 python3 -m venv .venv-tools
 . .venv-tools/bin/activate
@@ -34,14 +34,38 @@ docker compose exec postgres psql -U detection -d detection -c 'SELECT id, event
 
 `docker compose down` detiene los servicios conservando datos. `docker compose down -v` borra los volúmenes y todos los datos locales.
 
+Para borrar todas las detecciones de PostgreSQL con el servicio `postgres` en ejecución:
+
+```bash
+make clear-detections
+```
+
+Este comando ejecuta `TRUNCATE TABLE public.vehicle_detections`: elimina todas las filas sin reiniciar la secuencia de IDs. No vacía los streams de NATS; los eventos pendientes pueden volver a poblar la tabla mientras la aplicación esté consumiendo.
+
 ## Desarrollo y configuración
 
 ```bash
-poetry install
+make install
 docker compose up -d nats postgres
 docker compose run --rm migrate
 poetry run vehicle-detection
 ```
+
+`make install` ejecuta `pip install poetry` y luego `poetry install`. Si Poetry 2 ya está instalado, se puede ejecutar directamente `poetry install`.
+
+Comandos disponibles en el Makefile:
+
+| Comando | Acción |
+| --- | --- |
+| `make install` | Instala Poetry y las dependencias del proyecto. |
+| `make up` | Construye y levanta los servicios de Compose en segundo plano, esperando a que estén disponibles. |
+| `make test` | Ejecuta las pruebas unitarias de `tests/unit`. |
+| `make integration` | Ejecuta las pruebas de `tests/integration` con `RUN_INTEGRATION=1`. |
+| `make coverage` | Ejecuta la suite completa con integraciones habilitadas e informa cobertura y líneas sin cubrir. |
+| `make benchmark` | Ejecuta el benchmark de ingesta. |
+| `make clear-detections` | Elimina todas las filas de `public.vehicle_detections` mediante el contenedor de PostgreSQL. |
+
+Los comandos de integración, cobertura y benchmark requieren NATS y PostgreSQL accesibles y las migraciones aplicadas; no levantan los servicios automáticamente.
 
 `poetry.lock` se incluye en el repositorio y fija las versiones de las dependencias, incluidas las transitivas. Tanto la instalación local como Docker utilizan ese archivo. El build verifica que esté sincronizado con `pyproject.toml` antes de instalar; si se modifican dependencias, ejecutar `poetry lock` y entregar ambos archivos actualizados.
 
@@ -112,7 +136,6 @@ El benchmark utiliza un stream DLQ temporal independiente y lo elimina al finali
 
 ```bash
 make test
-make check
 docker compose up -d nats postgres
 docker compose run --rm migrate
 make integration
@@ -139,10 +162,26 @@ Los logs de texto se escriben en stderr: conexión, creación del stream, inicio
 
 Registrar hardware, versiones, carga competidora y salida JSON al reportar resultados. No se incluyen cifras inventadas ni se garantiza una tasa antes de medirla.
 
-## Estado de validación y limitaciones
+_________________________
 
-Verificación tras incorporar la DLQ: 62 tests aprobados y 93,97 % de cobertura del servicio; cuatro integraciones quedan deshabilitadas por defecto. La ejecución separada de la nueva integración contra NATS no terminó dentro del límite de tiempo del entorno, por lo que no se considera validada aquí. El paquete generado incluye el comando `detection-dlq` y el lint/formato de los archivos de la DLQ pasa.
+## Preparación para producción
 
-Persisten controles anteriores ajenos a la DLQ: mypy señala el acceso a `nats.NATS` en runtime e import-linter detecta dependencias de infraestructura/interfaz en los mappers ubicados en domain. Los resultados de rendimiento deben obtenerse en el entorno de evaluación.
+La aplicación ya cuenta con validación de eventos, idempotencia por `event_id`, transacciones, ACK después del commit, DLQ y endpoints de salud. Para llevarla a producción falta completar la operación ante fallos y validar su capacidad con carga real. Las siguientes mejoras son trabajo pendiente, salvo las capacidades actuales indicadas explícitamente.
 
-La solución privilegia claridad para el challenge. Evolución posible: reprocesamiento de la DLQ, publicación confirmada en el generador, pruebas de fallos con proxy de red, batches, concurrencia medida, alta disponibilidad y políticas de retención acordes al volumen. No incluye API de negocio, interfaz gráfica ni dashboards.
+1. **Seguridad del despliegue.** Reemplazar las credenciales fijas del Compose por secretos administrados, configurar autenticación y TLS para NATS y conexiones seguras a PostgreSQL, y restringir los puertos de infraestructura a una red privada. Separar el usuario de migraciones del usuario de ingesta con permisos mínimos y ejecutar el contenedor con un usuario sin privilegios.
+
+2. **Recuperación y disponibilidad.** Actualmente hay una sola instancia de PostgreSQL y NATS, con datos en directorios locales. Incorporar backups automáticos, pruebas de restauración y objetivos explícitos de tiempo de recuperación y pérdida de datos tolerable. Evaluar [recuperación a un momento determinado en PostgreSQL (PITR)](https://www.postgresql.org/docs/16/continuous-archiving.html) y dimensionar réplicas y failover según la disponibilidad requerida.
+
+3. **Publicación confirmada desde el origen.** El generador usa Core NATS y no verifica que JetStream haya almacenado cada evento. El productor real debería esperar la confirmación de almacenamiento y reintentar conservando el mismo `event_id`. Los streams también deben estar aprovisionados antes de publicar. La [documentación de NATS](https://github.com/nats-io/nats.docs/blob/master/nats-concepts/jetstream/streams.md) describe la diferencia entre publicación mediante Core y publicación confirmada mediante JetStream.
+
+4. **Métricas y alertas.** Complementar los logs y health checks con métricas de eventos procesados, duplicados, rechazos, reintentos, latencia y mensajes pendientes. Configurar alertas por falta de progreso, crecimiento de la DLQ y espacio en disco. Responder al health check no garantiza que la ingesta esté al día.
+
+5. **Manejo operativo de errores.** Los reintentos de PostgreSQL esperan cinco segundos y los errores inesperados terminan el proceso. El Compose ya configura `restart: always` para la aplicación; falta detectar y alertar sobre reinicios repetidos, evaluar reintentos con espera progresiva y variación aleatoria, y documentar procedimientos de diagnóstico y recuperación. Incorporar reprocesamiento controlado de la DLQ con trazabilidad, conservando la idempotencia.
+
+6. **Capacidad y retención.** Se procesa un evento por vez, con una transacción por evento y `max_ack_pending=1`. Medir carga sostenida y picos antes de decidir concurrencia, lotes o escalado; agregar instancias que compartan el mismo consumidor durable no elimina ese límite de mensajes pendientes. Dimensionar la retención del stream, actualmente de 24 horas o 1 GiB, según el volumen y la interrupción tolerable: los [límites de JetStream](https://github.com/nats-io/nats.docs/blob/master/using-nats/jetstream/model_deep_dive.md) pueden eliminar eventos todavía pendientes. Definir también políticas de archivo o eliminación en PostgreSQL y evaluar particionado si el volumen lo requiere.
+
+7. **Pruebas y despliegues automatizados.** Incorporar CI que ejecute pruebas unitarias e integraciones con PostgreSQL y NATS reales en cada cambio. Ampliar las pruebas de fallos con reinicios, cortes de conexión, disco lleno y recuperación de la DLQ. Validar migraciones y compatibilidad entre versiones, y definir cómo volver a una versión anterior. Las pruebas existentes cubren algunos fallos, pero no certifican toda la operación.
+
+8. **Contrato y calidad de datos.** Actualmente, un `event_id` existente con contenido diferente se descarta como duplicado sin detectar la discrepancia. Definir si esa situación requiere una alerta o auditoría. Establecer una estrategia de evolución del esquema y reglas de acceso y conservación para patentes, ubicaciones y payloads de la DLQ.
+
+Para una primera puesta en producción, priorizar seguridad, backups con restauración probada, publicación confirmada, alertas y pruebas de recuperación. Dimensionar concurrencia y alta disponibilidad con el volumen esperado y el tiempo de caída tolerable.

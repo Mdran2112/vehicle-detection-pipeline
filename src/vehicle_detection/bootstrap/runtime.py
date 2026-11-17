@@ -64,7 +64,7 @@ async def run() -> None:
                     max_bytes=1024 * 1024 * 1024,
                 )
             )
-        logging.info("Created NATS JetStream stream")
+        logging.info(f"Created NATS JetStream stream: stream={settings.stream} subjects={settings.subject}")
         dead_letters = DeadLetterPublisher(
             js,
             settings.dlq_stream,
@@ -73,7 +73,7 @@ async def run() -> None:
             settings.dlq_max_bytes,
         )
         await dead_letters.ensure_stream()
-        logging.info("DLQ ready: stream=%s subject=%s", settings.dlq_stream, settings.dlq_subject)
+        logging.info(f"DLQ ready: stream={settings.dlq_stream} subject={settings.dlq_subject}")
         subscription = await js.pull_subscribe(
             settings.subject,
             durable=settings.durable,
