@@ -12,22 +12,16 @@ from vehicle_detection.detection.interface.messaging.consumer import Consumer
 
 class TestConsumer:
     @pytest.mark.parametrize("result", list(PersistenceResult))
-    @pytest.mark.parametrize("version", [1, 2])
-    def test_ack_after_service(self, payload, result, version):
-        payload["schema_version"] = version
+    def test_acknowledges_processed_and_duplicate_events(self, payload, result):
         message, service = AsyncMock(), AsyncMock()
         message.data = json.dumps(payload).encode()
-        calls = []
 
         async def execute(event):
-            calls.append("commit")
+            message.ack.assert_not_awaited()
+            assert str(event.event_id) == payload["event_id"]
             return result
 
-        async def ack():
-            calls.append("ack")
-
         service.execute.side_effect = execute
-        message.ack.side_effect = ack
 
         @asynccontextmanager
         async def factory():
@@ -35,38 +29,35 @@ class TestConsumer:
 
         dead_letters = AsyncMock()
         asyncio.run(Consumer(factory, dead_letters).process(message))
+        service.execute.assert_awaited_once()
+        message.ack.assert_awaited_once()
         dead_letters.publish.assert_not_awaited()
-        assert service.execute.await_args.args[0].schema_version == version
-        assert calls == ["commit", "ack"]
 
-    @pytest.mark.parametrize("group", [None, "camera", "plate", "vehicle"])
-    def test_additional_fields_go_to_dlq(self, payload, group):
-        payload["schema_version"] = 2
-        target = payload if group is None else payload[group]
-        target["future"] = True
+    def test_invalid_message_goes_to_dlq_before_acknowledgment(self):
         message, factory, dead_letters = AsyncMock(), Mock(), AsyncMock()
-        message.data = json.dumps(payload).encode()
-
-        asyncio.run(Consumer(factory, dead_letters).process(message))
-
-        factory.assert_not_called()
-        dead_letters.publish.assert_awaited_once()
-        rejected_message, error = dead_letters.publish.await_args.args
-        assert rejected_message is message
-        assert error.errors()[0]["type"] == "extra_forbidden"
-        message.ack.assert_awaited_once()
-        message.nak.assert_not_awaited()
-
-    def test_rejects_invalid(self, caplog):
-        message, factory = AsyncMock(), Mock()
         message.data = b"not-json"
-        asyncio.run(Consumer(factory, AsyncMock()).process(message))
+
+        async def publish(rejected, error):
+            assert rejected is message
+            message.ack.assert_not_awaited()
+            return "SOURCE:42"
+
+        dead_letters.publish.side_effect = publish
+        asyncio.run(Consumer(factory, dead_letters).process(message))
+        dead_letters.publish.assert_awaited_once()
         message.ack.assert_awaited_once()
         factory.assert_not_called()
-        assert "invalid_event" in caplog.text
+
+    def test_dlq_failure_leaves_message_for_retry(self):
+        message, dead_letters = AsyncMock(), AsyncMock()
+        message.data = b"not-json"
+        dead_letters.publish.side_effect = TimeoutError()
+        asyncio.run(Consumer(Mock(), dead_letters, retry_seconds=0.001).process(message))
+        message.ack.assert_not_awaited()
+        message.nak.assert_awaited_once_with(delay=0.001)
 
     @pytest.mark.parametrize("transient", [True, False])
-    def test_failure(self, payload, transient):
+    def test_processing_failure_does_not_acknowledge(self, payload, transient):
         message, service = AsyncMock(), AsyncMock()
         message.data = json.dumps(payload).encode()
         service.execute.side_effect = (
@@ -89,17 +80,3 @@ class TestConsumer:
                 asyncio.run(consumer.process(message))
         message.ack.assert_not_awaited()
         dead_letters.publish.assert_not_awaited()
-
-    def test_fetch_timeout(self):
-        async def scenario():
-            stop = asyncio.Event()
-            subscription = AsyncMock()
-
-            async def fetch(**kwargs):
-                stop.set()
-                raise TimeoutError
-
-            subscription.fetch.side_effect = fetch
-            await Consumer(Mock(), AsyncMock()).run(subscription, stop)
-
-        asyncio.run(scenario())

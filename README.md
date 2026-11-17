@@ -151,7 +151,12 @@ make integration
 make coverage
 ```
 
-Tests pytest dentro de clases `Test*`. Unitarias: validación, mapeo, transacciones y decisiones de ack/reintento. Integración: PostgreSQL real, IDs generados, unicidad concurrente, rollback y NATS real con reconexión después de commit sin ack. `RUN_INTEGRATION=1` habilita las integraciones; requieren servicios migrados y accesibles. Usar una base dedicada a pruebas: las pruebas insertan y eliminan únicamente sus UUIDs.
+Las pruebas se concentran en comportamientos del servicio:
+
+- Unitarias: aceptar eventos válidos, rechazar datos inválidos, confirmar o revertir transacciones, confirmar mensajes procesados y reintentar ante fallos. También verifican que la DLQ conserve el contenido original y que su consulta devuelva los rechazos más recientes.
+- Integración: guardar una sola detección ante duplicados concurrentes, procesar una reentrega después de commit sin ack y consultar rechazos sin duplicarlos ni eliminarlos. Usan PostgreSQL y NATS reales.
+
+`RUN_INTEGRATION=1` habilita las integraciones; requieren servicios migrados y accesibles. Usar una base dedicada a pruebas: las pruebas insertan y eliminan únicamente sus UUIDs.
 
 `make coverage` informa la cobertura del servicio, excluyendo herramientas y sin exigir un porcentaje mínimo. Para medirla de forma completa deben ejecutarse también las pruebas de integración.
 
