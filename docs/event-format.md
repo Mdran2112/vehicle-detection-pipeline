@@ -71,4 +71,4 @@ Each NATS message contains a single vehicle detection event encoded as UTF-8 JSO
 * All generated data is synthetic and does not represent real people, vehicles or license plates.
 * The generator may produce detections for the same synthetic vehicle at different cameras over time.
 * Future versions of the contract may introduce additional fields or evolve existing structures.
-* The repository includes `examples/print_events.py` as a minimal reference for connecting to NATS and inspecting received messages. It is provided only for verification purposes and does not define the expected architecture of the candidate's solution.
+* Run `python examples/print_events.py` to print events as they arrive on `camera.events.vehicle`.

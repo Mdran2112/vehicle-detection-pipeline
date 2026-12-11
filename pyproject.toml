@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "vehicle-detection"
 version = "0.1.0"
-description = "Vehicle detection ingestion challenge"
+description = "Service that ingests vehicle detections from NATS JetStream and stores them in PostgreSQL"
 authors = []
 packages = [{include = "vehicle_detection", from = "src"}]
 

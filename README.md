@@ -16,7 +16,7 @@ python generator/event_generator.py --rate 100 --count 1000
 docker compose logs -f app
 ```
 
-Wait for readiness before publishing: the service creates the stream at startup. The original tools run on the host, outside the service: `generator/event_generator.py`, `generator/cameras.json`, and `examples/print_events.py`. The random seed does not make UUIDs or timestamps reproducible.
+Wait for the readiness check to pass before publishing because the service creates the stream at startup. The event generator and example subscriber run on the host. The generator reads camera definitions from `generator/cameras.json`. Its random seed controls synthetic data choices, while UUIDs and timestamps vary between runs.
 
 To inspect live events:
 
@@ -71,7 +71,7 @@ The integration, coverage, and benchmark commands require accessible NATS and Po
 
 `.env.example` documents the `DETECTION_*` variables. The service reads the process environment; export any variables you want to change. Compose supplies its own internal addresses. Credentials and exposed ports are intended for development only.
 
-The application's packages and entry points are in `src/`; the original challenge tools remain in `generator/` and `examples/`. Tests are in `tests/`, and SQL migrations are in `flyway/sql/`. No tables are created at startup; Flyway must finish first.
+The application's packages and entry points are in `src/`. The event generators are in `generator/`, and `examples/` contains a live subscriber. Tests are in `tests/`, and SQL migrations are in `flyway/sql/`. Run the Flyway migrations before starting the application.
 
 ## Architecture and decisions
 
@@ -84,7 +84,7 @@ The application's packages and entry points are in `src/`; the original challeng
 - `ON CONFLICT (event_id) DO NOTHING`: the first write wins, without updating historical detections.
 - JetStream persists events to disk and delivers them to a durable pull consumer. Processing is sequential, with one transaction per event and at most one unacknowledged message. Memory usage and concurrency are bounded.
 
-The stream retains events for up to 24 hours or 1 GiB. At-least-once delivery applies only to messages that have been stored and are still retained. The original generator publishes through Core NATS: it does not receive confirmation that the broker has persisted the message. End-to-end exactly-once processing is not guaranteed. A crash after commit but before acknowledgment causes redelivery, which the unique constraint handles.
+The stream retains events for up to 24 hours or 1 GiB. At-least-once delivery applies only to messages that have been stored and are still retained. `generator/event_generator.py` publishes through Core NATS without a storage acknowledgment from the broker. End-to-end exactly-once processing is not guaranteed. A crash after commit but before acknowledgment causes redelivery, which the unique constraint handles.
 
 Invalid messages are logged without printing their payload and published to a persistent DLQ. The original message is acknowledged only after storage of the rejection has been confirmed. PostgreSQL operational errors trigger a rollback, a NAK, and a five-second wait. Unexpected errors terminate the process with a nonzero exit code and leave the message pending. SIGTERM stops new reads and allows thirty seconds for work in progress to finish.
 
